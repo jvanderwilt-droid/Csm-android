@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cantus Sancti Meinradi</string>
+    <string name="app_subtitle">St. Meinrad\'s Chant</string>
+    <string name="nav_engraver">Engraver</string>
+    <string name="nav_archive">Archive</string>
+    <string name="nav_chart">Glyph Chart</string>
+    <string name="nav_guide">Guide</string>
+    <string name="action_export">Export</string>
+    <string name="action_new_chant">New Chant</string>
+    <string name="action_add_staff_line">Add Staff Line</string>
+    <string name="action_save_snippet">Save Snippet</string>
+    <string name="action_copy_line">Copy Line</string>
+    <string name="action_check_line">Check Line</string>
+    <string name="action_stop_line">Stop Line</string>
+    <string name="action_play_chant">Play</string>
+    <string name="action_stop_chant">Stop</string>
+    <string name="action_connect_midi">Connect MIDI</string>
+    <string name="action_neume_reference">Reference</string>
+    <string name="action_score_details">Score Details</string>
+    <string name="mode_integrated_score">Integrated Score</string>
+    <string name="mode_psalm_tone">Psalm Tone</string>
+    <string name="mode_doc_pasteboard">Doc Pasteboard</string>
+    <string name="cd_undo">Undo last change</string>
+    <string name="cd_redo">Redo last change</string>
+    <string name="cd_zoom_in">Zoom in</string>
+    <string name="cd_zoom_out">Zoom out</string>
+    <string name="cd_close">Close dialog</string>
+    <string name="cd_delete_line">Delete staff line</string>
+    <string name="cd_delete_token">Delete selected neume</string>
+    <string name="cd_prev_token">Previous neume</string>
+    <string name="cd_next_token">Next neume</string>
+    <string name="cd_pitch_up">Raise selected neume pitch</string>
+    <string name="cd_pitch_down">Lower selected neume pitch</string>
+    <string name="cd_search">Search</string>
+    <string name="cd_play_pause">Toggle chant playback</string>
+</resources>
