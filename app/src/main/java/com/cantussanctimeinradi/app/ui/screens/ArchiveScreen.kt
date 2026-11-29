@@ -28,13 +28,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.BookmarkAdd
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileOpen
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,8 +66,14 @@ import com.cantussanctimeinradi.app.R
 import com.cantussanctimeinradi.app.engine.MeinradEngine
 import com.cantussanctimeinradi.app.model.ChantLine
 import com.cantussanctimeinradi.app.model.ChantPiece
+import com.cantussanctimeinradi.app.model.DriveSyncStatus
 import com.cantussanctimeinradi.app.model.SavedSnippet
+import com.cantussanctimeinradi.app.ui.components.DriveFileRowCard
+import com.cantussanctimeinradi.app.ui.components.GoogleAccountBadge
+import com.cantussanctimeinradi.app.ui.components.GoogleSignInButton
 import com.cantussanctimeinradi.app.ui.theme.CormorantFontFamily
+import com.cantussanctimeinradi.app.ui.theme.ForestSuccess
+import com.cantussanctimeinradi.app.ui.theme.ForestTint
 import com.cantussanctimeinradi.app.ui.theme.Hairline
 import com.cantussanctimeinradi.app.ui.theme.HairlineStrong
 import com.cantussanctimeinradi.app.ui.theme.IbmPlexMonoFontFamily
@@ -134,6 +144,20 @@ fun ArchiveScreen(
         }
     }
 
+    val filteredDriveFiles = remember(uiState.driveFiles, search) {
+        val q = search.trim().lowercase()
+        uiState.driveFiles.filter { f ->
+            q.isEmpty() ||
+                f.title.lowercase().contains(q) ||
+                f.name.lowercase().contains(q) ||
+                f.mode.lowercase().contains(q) ||
+                f.notes.lowercase().contains(q)
+        }
+    }
+
+    val isDriveConnected = uiState.driveStatus == DriveSyncStatus.CONNECTED ||
+        (uiState.driveStatus == DriveSyncStatus.SYNCING && uiState.driveAccount != null)
+
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -155,30 +179,38 @@ fun ArchiveScreen(
                         color = InkPrimary
                     )
                     Text(
-                        text = "Manage engraved chants on this device, import JSON backups, or insert reusable neume phrases into your active score.",
+                        text = "Manage engraved chants on this device, sync directly with Google Drive, or insert reusable neume phrases into your active score.",
                         style = MaterialTheme.typography.bodySmall,
                         color = InkSecondary
                     )
 
-                    // Local Chants / Neume Snippets Tabs
+                    // Local Chants / Neume Snippets / Google Drive Tabs
                     Row(
                         modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
                             .clip(RoundedCornerShape(8.dp))
                             .background(PaperSurface)
                             .border(1.dp, HairlineStrong, RoundedCornerShape(8.dp))
-                            .padding(3.dp)
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         ArchiveTabButton(
-                            label = "Local Scriptorium (${uiState.pieces.size})",
+                            label = "Local (${uiState.pieces.size})",
                             active = activeTab == "local",
                             onClick = { activeTab = "local" },
                             modifier = Modifier.testTag("archive_tab_local")
                         )
                         ArchiveTabButton(
-                            label = "Neume Snippets (${uiState.snippets.size})",
+                            label = "Snippets (${uiState.snippets.size})",
                             active = activeTab == "snippets",
                             onClick = { activeTab = "snippets" },
                             modifier = Modifier.testTag("archive_tab_snippets")
+                        )
+                        ArchiveTabButton(
+                            label = if (isDriveConnected) "Google Drive (${uiState.driveFiles.size})" else "Google Drive",
+                            active = activeTab == "drive",
+                            onClick = { activeTab = "drive" },
+                            modifier = Modifier.testTag("archive_tab_drive")
                         )
                     }
 
@@ -191,7 +223,13 @@ fun ArchiveScreen(
                             Icon(Icons.Outlined.Search, contentDescription = stringResource(R.string.cd_search), modifier = Modifier.size(18.dp))
                         },
                         placeholder = {
-                            Text(if (activeTab == "local") "Search chants, modes, lyrics..." else "Search saved neume snippets...")
+                            Text(
+                                when (activeTab) {
+                                    "local" -> "Search chants, modes, lyrics..."
+                                    "snippets" -> "Search saved neume snippets..."
+                                    else -> "Search Google Drive chants and snippets..."
+                                }
+                            )
                         },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Rubric,
@@ -255,54 +293,202 @@ fun ArchiveScreen(
                                 }
                             }
                         }
-                    } else {
-                        OutlinedButton(
-                            onClick = { viewModel.saveLineAsSnippet(uiState.safeLineIndex) },
-                            border = BorderStroke(1.dp, Rubric),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.testTag("save_active_line_snippet_button")
+                    } else if (activeTab == "snippets") {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Outlined.BookmarkAdd, contentDescription = null, tint = Rubric, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Save Active Line ${uiState.safeLineIndex + 1} as Snippet",
-                                color = Rubric
-                            )
+                            OutlinedButton(
+                                onClick = { viewModel.saveLineAsSnippet(uiState.safeLineIndex) },
+                                border = BorderStroke(1.dp, Rubric),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("save_active_line_snippet_button")
+                            ) {
+                                Icon(Icons.Outlined.BookmarkAdd, contentDescription = null, tint = Rubric, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Save Active Line ${uiState.safeLineIndex + 1} Locally",
+                                    color = Rubric
+                                )
+                            }
+                            Button(
+                                onClick = { viewModel.saveActiveLineAsDriveSnippet() },
+                                enabled = !uiState.driveBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = Rubric),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("save_active_line_drive_snippet_button")
+                            ) {
+                                Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Save Line ${uiState.safeLineIndex + 1} to Drive")
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = if (isDriveConnected) ForestTint else PaperFolio,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, if (isDriveConnected) ForestSuccess else HairlineStrong),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isDriveConnected && uiState.driveAccount != null) {
+                                        GoogleAccountBadge(
+                                            account = uiState.driveAccount,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                    } else {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isDriveConnected) Icons.Outlined.CloudDone else Icons.Outlined.CloudUpload,
+                                                contentDescription = null,
+                                                tint = if (isDriveConnected) ForestSuccess else Rubric,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Column {
+                                                Text(
+                                                    text = "Google Drive Cloud Storage",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    color = InkPrimary
+                                                )
+                                                Text(
+                                                    text = "Sign in with Google to save, load, and manage chants and neume snippets in Google Drive.",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = InkSecondary
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (uiState.driveBusy && isDriveConnected) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = Rubric,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (!isDriveConnected) {
+                                        GoogleSignInButton(
+                                            onClick = viewModel::signInWithGoogleDrive,
+                                            loading = uiState.driveBusy || uiState.driveStatus == DriveSyncStatus.AUTHORIZING,
+                                            label = "Sign in with Google"
+                                        )
+                                    } else {
+                                        Button(
+                                            onClick = { viewModel.savePieceToDrive(uiState.activePiece) },
+                                            enabled = !uiState.driveBusy,
+                                            colors = ButtonDefaults.buttonColors(containerColor = Rubric),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text("Save Active Chant")
+                                        }
+                                        OutlinedButton(
+                                            onClick = viewModel::refreshDriveFiles,
+                                            enabled = !uiState.driveBusy,
+                                            border = BorderStroke(1.dp, ForestSuccess.copy(alpha = 0.5f)),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Refresh, contentDescription = stringResource(R.string.cd_refresh_drive), tint = ForestSuccess, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Refresh", color = ForestSuccess)
+                                        }
+                                        OutlinedButton(
+                                            onClick = viewModel::openDriveDialog,
+                                            border = BorderStroke(1.dp, HairlineStrong),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text("Manage Drive", color = InkPrimary)
+                                        }
+                                    }
+                                }
+                                if (!uiState.driveError.isNullOrBlank()) {
+                                    Text(
+                                        text = uiState.driveError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Rubric
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
 
-            if (activeTab == "local") {
-                if (filteredPieces.isEmpty()) {
-                    item {
-                        EmptyArchiveCard("No chants match your search filter.")
-                    }
-                } else {
-                    items(filteredPieces, key = { it.id }) { piece ->
-                        ChantArchiveCard(
-                            piece = piece,
-                            isActive = piece.id == uiState.activePieceId,
-                            canDelete = uiState.pieces.size > 1,
-                            onOpen = { viewModel.openPiece(piece.id) },
-                            onDuplicate = { viewModel.duplicatePiece(piece.id) },
-                            onDelete = { viewModel.deletePiece(piece.id) }
-                        )
+            when (activeTab) {
+                "local" -> {
+                    if (filteredPieces.isEmpty()) {
+                        item {
+                            EmptyArchiveCard("No chants match your search filter.")
+                        }
+                    } else {
+                        items(filteredPieces, key = { it.id }) { piece ->
+                            ChantArchiveCard(
+                                piece = piece,
+                                isActive = piece.id == uiState.activePieceId,
+                                canDelete = uiState.pieces.size > 1,
+                                onOpen = { viewModel.openPiece(piece.id) },
+                                onUploadToDrive = { viewModel.savePieceToDrive(piece) },
+                                onDuplicate = { viewModel.duplicatePiece(piece.id) },
+                                onDelete = { viewModel.deletePiece(piece.id) }
+                            )
+                        }
                     }
                 }
-            } else {
-                if (filteredSnippets.isEmpty()) {
-                    item {
-                        EmptyArchiveCard("No saved neume snippets yet. Tap the bookmark icon on any staff line in the Engraver to store a reusable melodic formula.")
+                "snippets" -> {
+                    if (filteredSnippets.isEmpty()) {
+                        item {
+                            EmptyArchiveCard("No saved neume snippets yet. Tap the bookmark icon on any staff line in the Engraver to store a reusable melodic formula.")
+                        }
+                    } else {
+                        items(filteredSnippets, key = { it.id }) { snippet ->
+                            SnippetArchiveCard(
+                                snippet = snippet,
+                                activeLineIndex = uiState.safeLineIndex,
+                                onInsert = { viewModel.insertSnippetIntoActiveLine(snippet) },
+                                onUploadToDrive = { viewModel.saveSnippetToDrive(snippet) },
+                                onDelete = { viewModel.deleteSnippet(snippet.id) }
+                            )
+                        }
                     }
-                } else {
-                    items(filteredSnippets, key = { it.id }) { snippet ->
-                        SnippetArchiveCard(
-                            snippet = snippet,
-                            activeLineIndex = uiState.safeLineIndex,
-                            onInsert = { viewModel.insertSnippetIntoActiveLine(snippet) },
-                            onDelete = { viewModel.deleteSnippet(snippet.id) }
-                        )
+                }
+                else -> {
+                    if (!isDriveConnected) {
+                        item {
+                            EmptyArchiveCard("Connect your Google account above to view and load your saved chants and neume snippets from Google Drive.")
+                        }
+                    } else if (filteredDriveFiles.isEmpty()) {
+                        item {
+                            EmptyArchiveCard("Your 'Cantus Sancti Meinradi' Google Drive folder is currently empty. Tap the cloud icon on any local chant or snippet to upload it.")
+                        }
+                    } else {
+                        items(filteredDriveFiles, key = { it.id }) { file ->
+                            DriveFileRowCard(
+                                file = file,
+                                activeLineIndex = uiState.safeLineIndex,
+                                busy = uiState.driveBusy,
+                                onLoadChant = { viewModel.loadChantFromDrive(file) },
+                                onInsertSnippet = { viewModel.loadSnippetFromDrive(file, insertImmediately = true) },
+                                onSaveSnippetLocally = { viewModel.loadSnippetFromDrive(file, insertImmediately = false) },
+                                onDelete = { viewModel.deleteFileFromDrive(file) }
+                            )
+                        }
                     }
                 }
             }
@@ -337,6 +523,7 @@ private fun ChantArchiveCard(
     isActive: Boolean,
     canDelete: Boolean,
     onOpen: () -> Unit,
+    onUploadToDrive: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -442,7 +629,7 @@ private fun ChantArchiveCard(
                     color = InkMuted
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(
                         onClick = onOpen,
                         border = BorderStroke(1.dp, HairlineStrong)
@@ -450,6 +637,14 @@ private fun ChantArchiveCard(
                         Icon(Icons.Outlined.FileOpen, contentDescription = null, tint = InkPrimary, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Open", color = InkPrimary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    IconButton(onClick = onUploadToDrive) {
+                        Icon(
+                            Icons.Outlined.CloudUpload,
+                            contentDescription = stringResource(R.string.cd_upload_to_drive),
+                            tint = Rubric,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                     IconButton(onClick = onDuplicate) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate chant", tint = InkSecondary, modifier = Modifier.size(18.dp))
@@ -470,6 +665,7 @@ private fun SnippetArchiveCard(
     snippet: SavedSnippet,
     activeLineIndex: Int,
     onInsert: () -> Unit,
+    onUploadToDrive: () -> Unit,
     onDelete: () -> Unit
 ) {
     val preview = remember(snippet) {
@@ -550,6 +746,14 @@ private fun SnippetArchiveCard(
                     Text("Insert into Line ${activeLineIndex + 1}")
                 }
                 Spacer(Modifier.width(4.dp))
+                IconButton(onClick = onUploadToDrive) {
+                    Icon(
+                        Icons.Outlined.CloudUpload,
+                        contentDescription = stringResource(R.string.cd_upload_to_drive),
+                        tint = Rubric,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Outlined.Delete, contentDescription = "Delete snippet", tint = Rubric, modifier = Modifier.size(18.dp))
                 }

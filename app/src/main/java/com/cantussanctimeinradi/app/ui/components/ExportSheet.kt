@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DataObject
@@ -72,6 +74,11 @@ import kotlinx.coroutines.withContext
 fun ExportDialog(
     piece: ChantPiece,
     allPieces: List<ChantPiece>,
+    isDriveConnected: Boolean = false,
+    driveBusy: Boolean = false,
+    onSaveChantToDrive: () -> Unit = {},
+    onUploadDocxToDrive: (Boolean) -> Unit = {},
+    onOpenDriveManager: () -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -139,6 +146,45 @@ fun ExportDialog(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    ExportFormatCard(
+                        title = if (isDriveConnected) {
+                            "Save to Google Drive (Connected)"
+                        } else {
+                            "Save to Google Drive"
+                        },
+                        subtitle = "Upload this chant (.chant.json) directly to your 'Cantus Sancti Meinradi' Google Drive folder for cloud backup and cross-device loading.",
+                        icon = if (isDriveConnected) Icons.Outlined.CloudDone else Icons.Outlined.CloudUpload,
+                        accent = true,
+                        enabled = !busy && !driveBusy,
+                        onClick = onSaveChantToDrive
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onUploadDocxToDrive(false) },
+                            enabled = !busy && !driveBusy,
+                            border = BorderStroke(1.dp, HairlineStrong),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp), tint = Rubric)
+                            Spacer(Modifier.width(4.dp))
+                            Text("Drive .docx", color = InkPrimary, style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = onOpenDriveManager,
+                            enabled = !busy && !driveBusy,
+                            border = BorderStroke(1.dp, HairlineStrong),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Browse Drive", color = InkPrimary, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    HorizontalDivider(color = Hairline, modifier = Modifier.padding(vertical = 2.dp))
+
                     ExportFormatCard(
                         title = "Word .docx (Meinrad Font)",
                         subtitle = "Editable Word document with native Meinrad runs and lyric underlay paragraphs for Word & LibreOffice.",

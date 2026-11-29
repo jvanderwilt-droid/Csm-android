@@ -167,9 +167,9 @@ enum class EditorWorkflowMode(val label: String) {
 }
 
 enum class EntryStyle(val label: String) {
-    AUTO("1-Click Shape"),
-    MULTI("Exact Pitches"),
-    SMART_MIDI("Smart MIDI Flow")
+    MULTI("Exact / Chord"),
+    AUTO("1-Tap Step"),
+    SMART_MIDI("Smart Flow")
 }
 
 data class EntryModifiers(
@@ -179,10 +179,28 @@ data class EntryModifiers(
     val accidental: AccidentalType? = null
 )
 
+enum class MidiTransportType(val label: String) {
+    USB("USB"),
+    BLUETOOTH("Bluetooth"),
+    VIRTUAL("Virtual"),
+    OTHER("MIDI")
+}
+
 data class MidiDeviceSummary(
     val id: Int,
     val name: String,
-    val manufacturer: String
+    val manufacturer: String,
+    val transport: MidiTransportType = MidiTransportType.OTHER,
+    val isUmp: Boolean = false,
+    val bluetoothAddress: String? = null
+)
+
+data class BluetoothMidiCandidate(
+    val address: String,
+    val name: String,
+    val isPaired: Boolean,
+    val isConnected: Boolean = false,
+    val isConnecting: Boolean = false
 )
 
 enum class MidiConnectionStatus {
@@ -197,3 +215,46 @@ data class RecentMidiPitch(
     val pitchName: String,
     val midi: Int
 )
+
+enum class DriveItemKind(val apiValue: String, val label: String) {
+    CHANT("chant", "Chant"),
+    SNIPPET("snippet", "Snippet"),
+    DOCUMENT("document", "Document");
+
+    companion object {
+        fun fromApi(raw: String?): DriveItemKind = when (raw?.lowercase()) {
+            "snippet" -> SNIPPET
+            "document", "docx" -> DOCUMENT
+            else -> CHANT
+        }
+    }
+}
+
+data class DriveAccountInfo(
+    val email: String,
+    val displayName: String = ""
+)
+
+enum class DriveSyncStatus {
+    SIGNED_OUT,
+    AUTHORIZING,
+    CONNECTED,
+    SYNCING,
+    ERROR
+}
+
+data class DriveFileSummary(
+    val id: String,
+    val name: String,
+    val mimeType: String,
+    val kind: DriveItemKind,
+    val modifiedTime: String = "",
+    val sizeBytes: Long = 0L,
+    val title: String = "",
+    val mode: String = "",
+    val liturgicalType: String = "",
+    val clefLabel: String = "",
+    val tokenCount: Int = 0,
+    val notes: String = ""
+)
+

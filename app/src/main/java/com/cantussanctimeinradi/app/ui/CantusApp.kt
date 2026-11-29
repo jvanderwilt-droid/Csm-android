@@ -1,6 +1,9 @@
 package com.cantussanctimeinradi.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -23,6 +26,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.FolderCopy
@@ -40,11 +45,13 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,14 +66,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.cantussanctimeinradi.app.R
 import com.cantussanctimeinradi.app.model.AppSection
+import com.cantussanctimeinradi.app.model.DriveSyncStatus
 import com.cantussanctimeinradi.app.ui.components.ExportDialog
+import com.cantussanctimeinradi.app.ui.components.GoogleDriveDialog
 import com.cantussanctimeinradi.app.ui.components.NeumeReferenceDialog
 import com.cantussanctimeinradi.app.ui.screens.ArchiveScreen
 import com.cantussanctimeinradi.app.ui.screens.EngraverScreen
 import com.cantussanctimeinradi.app.ui.screens.GlyphChartScreen
 import com.cantussanctimeinradi.app.ui.screens.GuideScreen
 import com.cantussanctimeinradi.app.ui.theme.CormorantFontFamily
+import com.cantussanctimeinradi.app.ui.theme.ForestSuccess
 import com.cantussanctimeinradi.app.ui.theme.Hairline
+import com.cantussanctimeinradi.app.ui.theme.HairlineStrong
 import com.cantussanctimeinradi.app.ui.theme.InkMuted
 import com.cantussanctimeinradi.app.ui.theme.InkPrimary
 import com.cantussanctimeinradi.app.ui.theme.InkSecondary
@@ -96,9 +107,44 @@ fun CantusApp(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
+    val driveConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.handleDriveConsentResult(result.data)
+    }
+
+    val driveSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.handleDriveSignInResult(result.resultCode, result.data)
+    }
+
+    LaunchedEffect(uiState.pendingDriveConsentIntent) {
+        val pending = uiState.pendingDriveConsentIntent ?: return@LaunchedEffect
+        viewModel.consumePendingDriveConsentIntent()
+        runCatching {
+            driveConsentLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+        }.onFailure { err ->
+            viewModel.showNotice(err.message ?: "Could not launch Google Drive authorization prompt.")
+        }
+    }
+
+    LaunchedEffect(uiState.pendingDriveSignInIntent) {
+        val intent = uiState.pendingDriveSignInIntent ?: return@LaunchedEffect
+        viewModel.consumePendingDriveSignInIntent()
+        runCatching {
+            driveSignInLauncher.launch(intent)
+        }.onFailure { err ->
+            viewModel.showNotice(err.message ?: "Could not launch Google Sign-In prompt.")
+        }
+    }
+
     BackHandler(enabled = uiState.section != AppSection.ENGRAVER) {
         viewModel.selectSection(AppSection.ENGRAVER)
     }
+
+    val isDriveConnected = uiState.driveStatus == DriveSyncStatus.CONNECTED ||
+        (uiState.driveStatus == DriveSyncStatus.SYNCING && uiState.driveAccount != null)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -111,6 +157,8 @@ fun CantusApp(
             containerColor = PaperCanvas,
             topBar = {
                 EditorialTopBar(
+                    isDriveConnected = isDriveConnected,
+                    onDriveClick = viewModel::openDriveDialog,
                     onExportClick = { viewModel.setExportOpen(true) }
                 )
             },
@@ -214,7 +262,53 @@ fun CantusApp(
         ExportDialog(
             piece = uiState.activePiece,
             allPieces = uiState.pieces,
+            isDriveConnected = isDriveConnected,
+            driveBusy = uiState.driveBusy,
+            onSaveChantToDrive = {
+                viewModel.setExportOpen(false)
+                viewModel.savePieceToDrive(uiState.activePiece)
+            },
+            onUploadDocxToDrive = { universal ->
+                viewModel.setExportOpen(false)
+                viewModel.uploadActiveChantDocxToDrive(universalAndroidSafe = universal)
+            },
+            onOpenDriveManager = {
+                viewModel.setExportOpen(false)
+                viewModel.openDriveDialog()
+            },
             onClose = { viewModel.setExportOpen(false) }
+        )
+    }
+
+    if (uiState.driveDialogOpen) {
+        GoogleDriveDialog(
+            activePiece = uiState.activePiece,
+            activeLineIndex = uiState.safeLineIndex,
+            driveStatus = uiState.driveStatus,
+            driveAccount = uiState.driveAccount,
+            driveFiles = uiState.driveFiles,
+            driveBusy = uiState.driveBusy,
+            driveError = uiState.driveError,
+            onConnect = viewModel::signInWithGoogleDrive,
+            onSignOut = viewModel::signOutGoogleDrive,
+            onRefresh = viewModel::refreshDriveFiles,
+            onSaveActiveChant = { customName, existingId ->
+                viewModel.savePieceToDrive(
+                    piece = uiState.activePiece,
+                    customFileName = customName,
+                    existingFileId = existingId
+                )
+            },
+            onSaveActiveLineSnippet = { customTitle ->
+                viewModel.saveActiveLineAsDriveSnippet(customTitle = customTitle)
+            },
+            onUploadActiveDocx = {
+                viewModel.uploadActiveChantDocxToDrive(universalAndroidSafe = false)
+            },
+            onLoadChant = viewModel::loadChantFromDrive,
+            onLoadSnippet = viewModel::loadSnippetFromDrive,
+            onDeleteFile = viewModel::deleteFileFromDrive,
+            onClose = viewModel::closeDriveDialog
         )
     }
 
@@ -246,6 +340,8 @@ private fun SectionContent(
 
 @Composable
 private fun EditorialTopBar(
+    isDriveConnected: Boolean,
+    onDriveClick: () -> Unit,
     onExportClick: () -> Unit
 ) {
     Surface(
@@ -260,7 +356,7 @@ private fun EditorialTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -269,8 +365,8 @@ private fun EditorialTopBar(
                         text = stringResource(R.string.app_name),
                         fontFamily = CormorantFontFamily,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 22.sp,
-                        lineHeight = 24.sp,
+                        fontSize = 21.sp,
+                        lineHeight = 23.sp,
                         color = InkPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -283,24 +379,52 @@ private fun EditorialTopBar(
                     )
                 }
 
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(8.dp))
 
-                Button(
-                    onClick = onExportClick,
-                    colors = ButtonDefaults.buttonColors(containerColor = Rubric),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.testTag("top_export_button")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Outlined.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = stringResource(R.string.action_export),
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    OutlinedButton(
+                        onClick = onDriveClick,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isDriveConnected) ForestSuccess else HairlineStrong
+                        ),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.testTag("top_drive_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isDriveConnected) Icons.Outlined.CloudDone else Icons.Outlined.CloudUpload,
+                            contentDescription = stringResource(R.string.cd_google_drive),
+                            tint = if (isDriveConnected) ForestSuccess else InkPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Drive",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isDriveConnected) ForestSuccess else InkPrimary
+                        )
+                    }
+
+                    Button(
+                        onClick = onExportClick,
+                        colors = ButtonDefaults.buttonColors(containerColor = Rubric),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.testTag("top_export_button")
+                    ) {
+                        Icon(
+                            Icons.Outlined.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = stringResource(R.string.action_export),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = Hairline)

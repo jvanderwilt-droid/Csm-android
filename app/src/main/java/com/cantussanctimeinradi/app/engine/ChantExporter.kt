@@ -168,36 +168,67 @@ object ChantExporter {
 
             line.tokens.forEachIndexed { tokIdx, tok ->
                 val enc = MeinradEngine.encodeTokenToMeinrad(tok)
+                val encCore = MeinradEngine.encodeTokenCoreToMeinrad(tok)
                 val mw = musicPaint.measureText(enc)
-                val lw = if (tok.syllable.isNotBlank()) lyricPaint.measureText(tok.syllable) + 12f * scale else 0f
-                val slotW = max(mw, lw)
+                val coreW = musicPaint.measureText(encCore).coerceIn(1f, mw.coerceAtLeast(1f))
+                val syl = tok.syllable.trim()
+                val rawLw = if (syl.isNotEmpty()) lyricPaint.measureText(syl) else 0f
+                val sidePad = when {
+                    syl.isEmpty() -> 0f
+                    syl.endsWith("-") -> 4f * scale
+                    else -> 12f * scale
+                }
+                val slotW = max(mw, rawLw + sidePad)
+
+                val neumeX: Float
+                val lyricX: Float
+                if (slotW > mw && syl.isNotEmpty()) {
+                    lyricX = x + (sidePad * 0.35f)
+                    val sylCenter = lyricX + rawLw / 2f
+                    neumeX = (sylCenter - coreW / 2f).coerceIn(x, x + slotW - mw)
+                } else {
+                    neumeX = x
+                    lyricX = if (syl.isNotEmpty()) {
+                        (x + (coreW - rawLw) / 2f).coerceIn(x, (x + slotW - rawLw).coerceAtLeast(x))
+                    } else {
+                        x
+                    }
+                }
 
                 val needsStaffFill = tok.kind != NeumeKind.LITURGICAL &&
                     !(tok.kind == NeumeKind.DIVISION && tok.division == DivisionType.FINALIS)
-                if (needsStaffFill && slotW > mw + 2f) {
-                    canvas.save()
-                    canvas.clipRect(x + mw - 2f, y, x + slotW, musicBaseline + 20f * scale)
-                    canvas.drawText(staffFillStr, x, musicBaseline, musicPaint)
-                    canvas.restore()
+                if (needsStaffFill) {
+                    if (neumeX > x + 0.5f) {
+                        canvas.save()
+                        canvas.clipRect(x, y, neumeX + 1.5f, musicBaseline + 20f * scale)
+                        canvas.drawText(staffFillStr, x, musicBaseline, musicPaint)
+                        canvas.restore()
+                    }
+                    if (neumeX + mw < x + slotW - 0.5f) {
+                        canvas.save()
+                        canvas.clipRect(neumeX + mw - 1.5f, y, x + slotW, musicBaseline + 20f * scale)
+                        canvas.drawText(staffFillStr, neumeX + mw - 1.5f, musicBaseline, musicPaint)
+                        canvas.restore()
+                    }
                 }
 
-                canvas.drawText(enc, x, musicBaseline, musicPaint)
+                canvas.drawText(enc, neumeX, musicBaseline, musicPaint)
 
-                val syl = tok.syllable.trim()
                 if (syl.isNotEmpty()) {
                     val isDropCap = lineIdx == 0 && tokIdx == 0 && piece.dropCap
                     if (isDropCap) {
                         val first = syl.substring(0, 1)
                         val rest = syl.substring(1)
-                        canvas.drawText(first, x, lyricBaseline, dropCapPaint)
+                        canvas.drawText(first, lyricX, lyricBaseline, dropCapPaint)
                         val firstW = dropCapPaint.measureText(first)
                         if (rest.isNotEmpty()) {
-                            canvas.drawText(rest, x + firstW, lyricBaseline, lyricPaint)
+                            canvas.drawText(rest, lyricX + firstW, lyricBaseline, lyricPaint)
                         }
                     } else {
-                        canvas.drawText(syl, x, lyricBaseline, lyricPaint)
+                        canvas.drawText(syl, lyricX, lyricBaseline, lyricPaint)
                     }
                 }
+
                 x += slotW
             }
 

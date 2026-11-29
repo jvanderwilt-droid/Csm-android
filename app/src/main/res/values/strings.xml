@@ -34,4 +34,19 @@
     <string name="cd_pitch_down">Lower selected neume pitch</string>
     <string name="cd_search">Search</string>
     <string name="cd_play_pause">Toggle chant playback</string>
+    <string name="cd_cursor_left">Move cursor left</string>
+    <string name="cd_cursor_right">Move cursor right</string>
+    <string name="cd_cursor_start">Move cursor to line start</string>
+    <string name="cd_cursor_end">Move cursor to line end</string>
+    <string name="cd_backspace">Backspace neume before cursor</string>
+    <string name="cd_delete_forward">Delete neume after cursor</string>
+    <string name="action_midi_devices">MIDI Devices</string>
+    <string name="action_scan_ble_midi">Scan Bluetooth MIDI</string>
+    <string name="action_google_drive">Google Drive</string>
+    <string name="action_connect_drive">Connect Google Drive</string>
+    <string name="action_save_to_drive">Save to Drive</string>
+    <string name="cd_google_drive">Open Google Drive cloud storage</string>
+    <string name="cd_upload_to_drive">Upload item to Google Drive</string>
+    <string name="cd_refresh_drive">Refresh Google Drive files</string>
+    <string name="cd_delete_drive_file">Delete file from Google Drive</string>
 </resources>

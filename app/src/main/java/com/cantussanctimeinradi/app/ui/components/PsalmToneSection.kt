@@ -226,62 +226,31 @@ fun PsalmToneSection(
                         .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Column {
-                        Text(
-                            text = clefPrefix,
-                            fontFamily = MeinradFontFamily,
-                            fontSize = meinradSp,
-                            lineHeight = meinradSp,
-                            color = InkPrimary,
-                            softWrap = false
-                        )
-                        Text(
-                            text = " ",
-                            fontFamily = CormorantFontFamily,
-                            fontSize = labelSp
-                        )
-                    }
+                    EngravedStaffBookend(
+                        meinradText = clefPrefix,
+                        meinradSp = meinradSp,
+                        lyricSp = labelSp,
+                        showRhythmicGuides = false
+                    )
 
                     toneLine.tokens.forEach { token ->
-                        val encoded = MeinradEngine.encodeTokenToMeinrad(token)
                         val isPlayingTok = token.id == playingTokenId
                         val isAsterisk = token.syllable == "*"
-                        val hasStaff = !(token.kind == NeumeKind.DIVISION && token.division == DivisionType.FINALIS)
 
-                        Column(
-                            modifier = Modifier
-                                .background(if (isPlayingTok) RubricTint else PaperCanvas)
-                        ) {
-                            Box {
-                                if (hasStaff) {
-                                    Text(
-                                        text = "ccc",
-                                        fontFamily = MeinradFontFamily,
-                                        fontSize = meinradSp,
-                                        lineHeight = meinradSp,
-                                        color = InkPrimary.copy(alpha = 0.01f),
-                                        softWrap = false
-                                    )
-                                }
-                                Text(
-                                    text = encoded,
-                                    fontFamily = MeinradFontFamily,
-                                    fontSize = meinradSp,
-                                    lineHeight = meinradSp,
-                                    color = if (isPlayingTok) Rubric else InkPrimary,
-                                    softWrap = false
-                                )
-                            }
-                            Text(
-                                text = token.syllable.ifEmpty { " " },
-                                fontFamily = CormorantFontFamily,
-                                fontSize = labelSp,
-                                fontStyle = if (isAsterisk) FontStyle.Normal else FontStyle.Italic,
-                                fontWeight = if (isAsterisk || isPlayingTok) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isAsterisk || isPlayingTok) Rubric else InkSecondary,
-                                modifier = Modifier.padding(top = 4.dp, end = 6.dp)
-                            )
-                        }
+                        EngravedStaffTokenCell(
+                            token = token,
+                            lyricAnnotated = androidx.compose.ui.text.AnnotatedString(token.syllable.trim()),
+                            meinradSp = meinradSp,
+                            lyricSp = labelSp,
+                            isSelected = false,
+                            isPlaying = isPlayingTok,
+                            isAutoSyncTarget = false,
+                            cellBackground = if (isPlayingTok) RubricTint else androidx.compose.ui.graphics.Color.Transparent,
+                            lyricColor = if (isAsterisk || isPlayingTok) Rubric else InkSecondary,
+                            lyricFontWeight = if (isAsterisk || isPlayingTok) FontWeight.SemiBold else FontWeight.Normal,
+                            lyricFontStyle = if (isAsterisk) FontStyle.Normal else FontStyle.Italic,
+                            showRhythmicGuides = false
+                        )
                     }
                 }
             }

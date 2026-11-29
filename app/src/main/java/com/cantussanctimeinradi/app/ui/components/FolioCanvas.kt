@@ -100,6 +100,7 @@ fun FolioCanvas(
     piece: ChantPiece,
     workflowMode: EditorWorkflowMode,
     activeLineIndex: Int,
+    cursorIndex: Int,
     selectedTokenId: String?,
     playingTokenId: String?,
     isPlaying: Boolean,
@@ -109,6 +110,7 @@ fun FolioCanvas(
     zoomScale: Float,
     isAuditioningTone: Boolean,
     onSelectLine: (Int) -> Unit,
+    onPlaceCursor: (Int, Int) -> Unit,
     onSelectToken: (Int, String) -> Unit,
     onUpdateLineSettings: (Int, ClefType?, Boolean?, Boolean?) -> Unit,
     onAddLine: () -> Unit,
@@ -228,6 +230,7 @@ fun FolioCanvas(
                             line = line,
                             lineIdx = lineIdx,
                             isActiveLine = lineIdx == activeLineIndex,
+                            cursorIndex = if (lineIdx == activeLineIndex) cursorIndex.coerceIn(0, line.tokens.size) else -1,
                             selectedTokenId = selectedTokenId,
                             playingTokenId = playingTokenId,
                             isPlaying = isPlaying,
@@ -239,6 +242,10 @@ fun FolioCanvas(
                             meinradSp = meinradSp,
                             lyricSp = lyricSp,
                             onSelectLine = { onSelectLine(lineIdx) },
+                            onPlaceCursorAtStart = {
+                                onPlaceCursor(lineIdx, 0)
+                                autoSyncDraft = ""
+                            },
                             onSelectToken = { tokId ->
                                 onSelectToken(lineIdx, tokId)
                                 autoSyncDraft = ""
@@ -507,6 +514,7 @@ private fun ChantStaffLineCard(
     line: ChantLine,
     lineIdx: Int,
     isActiveLine: Boolean,
+    cursorIndex: Int,
     selectedTokenId: String?,
     playingTokenId: String?,
     isPlaying: Boolean,
@@ -518,6 +526,7 @@ private fun ChantStaffLineCard(
     meinradSp: androidx.compose.ui.unit.TextUnit,
     lyricSp: androidx.compose.ui.unit.TextUnit,
     onSelectLine: () -> Unit,
+    onPlaceCursorAtStart: () -> Unit,
     onSelectToken: (String) -> Unit,
     onUpdateLineSettings: (ClefType?, Boolean?, Boolean?) -> Unit,
     onPlayLine: () -> Unit,
@@ -683,42 +692,43 @@ private fun ChantStaffLineCard(
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                // Clef & Key Signature Column
-                Column {
-                    if (showRhythmicGuides) {
-                        Text(
-                            text = "Pulse",
-                            fontFamily = IbmPlexMonoFontFamily,
-                            fontSize = 10.sp,
-                            color = InkSubtle,
-                            modifier = Modifier.padding(bottom = 2.dp)
-                        )
-                    }
-                    Text(
-                        text = clefPrefix,
-                        fontFamily = MeinradFontFamily,
-                        fontSize = meinradSp,
-                        lineHeight = meinradSp,
-                        color = InkPrimary,
-                        softWrap = false
-                    )
-                    Text(
-                        text = " ",
-                        fontFamily = CormorantFontFamily,
-                        fontSize = lyricSp,
-                        modifier = Modifier.padding(top = 6.dp)
+                // Clef & Key Signature Column (tap to place cursor at start of line)
+                EngravedStaffBookend(
+                    meinradText = clefPrefix,
+                    meinradSp = meinradSp,
+                    lyricSp = lyricSp,
+                    showRhythmicGuides = showRhythmicGuides,
+                    guideLabel = "Pulse",
+                    onClick = onPlaceCursorAtStart
+                )
+
+                // Insertion Caret at position 0 (before first neume)
+                if (isActiveLine && cursorIndex == 0) {
+                    StaffInsertionCaret(
+                        meinradSp = meinradSp,
+                        lyricSp = lyricSp,
+                        showRhythmicGuides = showRhythmicGuides
                     )
                 }
 
-                // Neume Tokens
+                // Neume Tokens (unbroken continuous 4-line staff + notehead-centered lyrics)
                 line.tokens.forEachIndexed { tokIdx, token ->
-                    val encoded = remember(token) { MeinradEngine.encodeTokenToMeinrad(token) }
                     val isSelected = token.id == selectedTokenId
                     val isAutoSyncTarget = autoSyncLyrics && isSelected && MidiSequenceEngine.tokenAcceptsSyllable(token)
                     val isTokenPlaying = token.id == playingTokenId
                     val syl = token.syllable
                     val isDropCap = lineIdx == 0 && tokIdx == 0 && piece.dropCap && syl.trim().isNotEmpty()
                     val guide = guides[token.id]
+
+                    val compactGuideLabel = when (token.kind) {
+                        NeumeKind.DIVISION -> when (token.division) {
+                            DivisionType.FINALIS -> "‖"
+                            DivisionType.MAIOR -> "|"
+                            DivisionType.MINOR -> "·"
+                            else -> "′"
+                        }
+                        else -> guide?.groupLabel.orEmpty()
+                    }
 
                     val cellBg = when {
                         isTokenPlaying -> RubricTint
@@ -727,96 +737,53 @@ private fun ChantStaffLineCard(
                         else -> androidx.compose.ui.graphics.Color.Transparent
                     }
 
-                    Column(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(cellBg)
-                            .then(
-                                if (isAutoSyncTarget) Modifier.border(1.5.dp, Rubric, RoundedCornerShape(4.dp))
-                                else Modifier
-                            )
-                            .clickable { onSelectToken(token.id) }
-                            .padding(bottom = 2.dp)
-                    ) {
-                        if (showRhythmicGuides) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(bottom = 2.dp, end = 4.dp)
-                            ) {
-                                if (guide?.hasIctus == true) {
-                                    Text(
-                                        text = "│",
-                                        fontFamily = IbmPlexMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.sp,
-                                        color = Rubric
-                                    )
-                                }
-                                Text(
-                                    text = guide?.groupLabel?.ifEmpty { " " } ?: " ",
-                                    fontFamily = IbmPlexMonoFontFamily,
-                                    fontSize = 10.sp,
-                                    color = if (isTokenPlaying) Rubric else InkMuted
-                                )
+                    val lyricAnnotated = if (isDropCap) {
+                        val trimmed = syl.trim()
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(color = Rubric, fontWeight = FontWeight.Bold)) {
+                                append(trimmed.first())
                             }
+                            append(trimmed.drop(1))
                         }
+                    } else {
+                        buildAnnotatedString { append(syl.trim()) }
+                    }
 
-                        Text(
-                            text = encoded,
-                            fontFamily = MeinradFontFamily,
-                            fontSize = meinradSp,
-                            lineHeight = meinradSp,
-                            color = if (isTokenPlaying) Rubric else InkPrimary,
-                            softWrap = false
+                    EngravedStaffTokenCell(
+                        token = token,
+                        lyricAnnotated = lyricAnnotated,
+                        meinradSp = meinradSp,
+                        lyricSp = lyricSp,
+                        isSelected = isSelected,
+                        isPlaying = isTokenPlaying,
+                        isAutoSyncTarget = isAutoSyncTarget,
+                        cellBackground = cellBg,
+                        lyricColor = if (isSelected) Rubric else InkPrimary,
+                        lyricFontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                        showRhythmicGuides = showRhythmicGuides,
+                        guideHasIctus = guide?.hasIctus == true,
+                        guideCompactLabel = compactGuideLabel,
+                        onClick = { onSelectToken(token.id) }
+                    )
+
+                    if (isActiveLine && cursorIndex == tokIdx + 1) {
+                        StaffInsertionCaret(
+                            meinradSp = meinradSp,
+                            lyricSp = lyricSp,
+                            showRhythmicGuides = showRhythmicGuides
                         )
-
-                        val lyricAnnotated = if (isDropCap) {
-                            val trimmed = syl.trim()
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(color = Rubric, fontWeight = FontWeight.Bold)) {
-                                    append(trimmed.first())
-                                }
-                                append(trimmed.drop(1))
-                            }
-                        } else {
-                            buildAnnotatedString { append(syl.ifEmpty { " " }) }
-                        }
-
-                        Text(
-                            text = lyricAnnotated,
-                            fontFamily = CormorantFontFamily,
-                            fontSize = lyricSp,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isSelected) Rubric else InkPrimary,
-                            modifier = Modifier.padding(top = 6.dp, end = 8.dp)
-                        )
-
-                        if (isSelected) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(2.dp)
-                                    .background(Rubric)
-                            )
-                        }
                     }
                 }
 
-                // Automatic Custos
+                // Automatic Custos (exact baseline match with tokens)
                 if (line.showCustos && nextPitch != null) {
-                    Column {
-                        if (showRhythmicGuides) {
-                            Text(" ", fontSize = 10.sp, modifier = Modifier.padding(bottom = 2.dp))
-                        }
-                        Text(
-                            text = "v" + MeinradEngine.pua(0xEAA, nextPitch.coerceAtMost(10)),
-                            fontFamily = MeinradFontFamily,
-                            fontSize = meinradSp,
-                            lineHeight = meinradSp,
-                            color = InkPrimary,
-                            softWrap = false
-                        )
-                    }
+                    val clampedCustos = MeinradEngine.clampPos(nextPitch)
+                    EngravedStaffBookend(
+                        meinradText = "v" + MeinradEngine.ledgerForPos(clampedCustos) + MeinradEngine.pua(0xEAA, clampedCustos),
+                        meinradSp = meinradSp,
+                        lyricSp = lyricSp,
+                        showRhythmicGuides = showRhythmicGuides
+                    )
                 }
 
                 if (line.tokens.isEmpty()) {

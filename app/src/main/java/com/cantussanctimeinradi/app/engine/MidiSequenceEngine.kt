@@ -47,13 +47,25 @@ object MidiSequenceEngine {
     fun classifyMidiClusterToToken(
         notes: List<TimedMidiNote>,
         clef: ClefType,
-        transposeSemitones: Int = 0
+        transposeSemitones: Int = 0,
+        bFlatKey: Boolean = false
     ): ChantToken? {
         if (notes.isEmpty()) return null
+        val mapped = notes.map {
+            MeinradEngine.midiToStaffPos(it.midi, clef, transposeSemitones, bFlatKey)
+        }
+        return classifyStaffPositionsToToken(
+            positions = mapped.map { it.pos },
+            firstAccidental = mapped.first().accidental
+        )
+    }
 
-        val mapped = notes.map { MeinradEngine.midiToStaffPos(it.midi, clef, transposeSemitones) }
-        val pitches = mapped.map { it.pos }
-        val firstAccidental = mapped.first().accidental
+    fun classifyStaffPositionsToToken(
+        positions: List<Int>,
+        firstAccidental: com.cantussanctimeinradi.app.model.AccidentalType? = null
+    ): ChantToken? {
+        if (positions.isEmpty()) return null
+        val pitches = positions.map(MeinradEngine::clampPos)
 
         val kind = when (pitches.size) {
             1 -> NeumeKind.PUNCTUM

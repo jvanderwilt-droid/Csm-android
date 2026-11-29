@@ -12,17 +12,21 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FirstPage
+import androidx.compose.material.icons.outlined.LastPage
+import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -89,13 +93,34 @@ private val NEUME_BUTTONS = listOf(
     NeumeButtonDef(NeumeKind.SCANDICUS, "Scandicus", "vfGYv"),
     NeumeButtonDef(NeumeKind.VIRGA, "Virga", "v6v"),
     NeumeButtonDef(NeumeKind.RHOMBUS, "Rhombus", "v%v"),
-    NeumeButtonDef(NeumeKind.QUILISMA, "Quilisma", "v\uEA95bhv"),
+    NeumeButtonDef(NeumeKind.QUILISMA, "Quilisma", "v\uEA95vhv"),
     NeumeButtonDef(NeumeKind.ORISCUS, "Oriscus", "v\uEB85v"),
     NeumeButtonDef(NeumeKind.APOSTROPHA, "Apostropha", "v\uEB95v"),
     NeumeButtonDef(NeumeKind.BISTROPHA, "Bistropha", "v\uEB96b\uEB96v"),
     NeumeButtonDef(NeumeKind.EPIPHONUS, "Epiphonus", "v\uEB54\uEB45v"),
     NeumeButtonDef(NeumeKind.CEPHALICUS, "Cephalicus", "v\uEB65\uEB72vv"),
     NeumeButtonDef(NeumeKind.RECITING, "Tenor", "v\uEAB6v")
+)
+
+private val SWITCHABLE_NEUME_KINDS = listOf(
+    NeumeKind.PUNCTUM,
+    NeumeKind.PODATUS,
+    NeumeKind.CLIVIS,
+    NeumeKind.TORCULUS,
+    NeumeKind.PORRECTUS,
+    NeumeKind.CLIMACUS,
+    NeumeKind.SCANDICUS,
+    NeumeKind.VIRGA,
+    NeumeKind.RHOMBUS,
+    NeumeKind.QUILISMA,
+    NeumeKind.ORISCUS,
+    NeumeKind.APOSTROPHA,
+    NeumeKind.BISTROPHA,
+    NeumeKind.TRISTROPHA,
+    NeumeKind.BIVIRGA,
+    NeumeKind.EPIPHONUS,
+    NeumeKind.CEPHALICUS,
+    NeumeKind.RECITING
 )
 
 private data class DivisionButtonDef(val type: DivisionType, val label: String, val sample: String)
@@ -128,6 +153,7 @@ fun ChantInputDeck(
     modifiers: EntryModifiers,
     pendingPitches: List<Int>,
     lastMidiPitch: RecentMidiPitch?,
+    cursorIndex: Int,
     selectedToken: ChantToken?,
     selectedTokenIndex: Int,
     totalTokensInLine: Int,
@@ -139,19 +165,30 @@ fun ChantInputDeck(
     onToggleAccidental: (AccidentalType?) -> Unit,
     onPitchInput: (Int) -> Unit,
     onClearPending: () -> Unit,
+    onCompletePendingAsOneStep: () -> Unit,
     onInsertDivision: (DivisionType) -> Unit,
     onInsertSpacer: (SpacerSize) -> Unit,
     onInsertLiturgical: (LiturgicalSignType) -> Unit,
+    onMoveCursor: (Int) -> Unit,
+    onMoveCursorToStart: () -> Unit,
+    onMoveCursorToEnd: () -> Unit,
+    onBackspace: () -> Unit,
+    onDeleteForward: () -> Unit,
     onUpdateSelectedToken: ((ChantToken) -> ChantToken) -> Unit,
+    onChangeSelectedTokenKind: (NeumeKind) -> Unit,
     onNudgeSelectedPitch: (Int) -> Unit,
-    onDeleteSelectedToken: () -> Unit,
-    onStepSelection: (Int) -> Unit
+    onNudgeSelectedNotePitch: (Int, Int) -> Unit,
+    onDeleteSelectedToken: () -> Unit
 ) {
     val needed = if (entryStyle == EntryStyle.MULTI) {
         MeinradEngine.requiredNotesForNeume(activeNeume)
     } else {
         1
     }
+
+    val safeCursor = cursorIndex.coerceIn(0, totalTokensInLine)
+    val canBackspace = pendingPitches.isNotEmpty() || safeCursor > 0
+    val canDeleteForward = pendingPitches.isNotEmpty() || safeCursor < totalTokensInLine
 
     Surface(
         color = PaperSurface,
@@ -165,6 +202,143 @@ fun ChantInputDeck(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Section 0: Cursor Movement, Backspace & Delete Strip (also mirrors Left/Right/Backspace/Delete keys)
+            Surface(
+                color = PaperFolio,
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, HairlineStrong),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        IconButton(
+                            onClick = onMoveCursorToStart,
+                            enabled = safeCursor > 0,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("cursor_start_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.FirstPage,
+                                contentDescription = stringResource(R.string.cd_cursor_start),
+                                tint = if (safeCursor > 0) InkPrimary else InkMuted.copy(alpha = 0.35f),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMoveCursor(-1) },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("cursor_left_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.ChevronLeft,
+                                contentDescription = stringResource(R.string.cd_cursor_left),
+                                tint = InkPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Text(
+                            text = if (safeCursor == 0) "Start/$totalTokensInLine" else "Pos $safeCursor/$totalTokensInLine",
+                            fontFamily = IbmPlexMonoFontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Rubric,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        IconButton(
+                            onClick = { onMoveCursor(1) },
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("cursor_right_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.ChevronRight,
+                                contentDescription = stringResource(R.string.cd_cursor_right),
+                                tint = InkPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onMoveCursorToEnd,
+                            enabled = safeCursor < totalTokensInLine,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .testTag("cursor_end_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.LastPage,
+                                contentDescription = stringResource(R.string.cd_cursor_end),
+                                tint = if (safeCursor < totalTokensInLine) InkPrimary else InkMuted.copy(alpha = 0.35f),
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = onBackspace,
+                            enabled = canBackspace,
+                            border = BorderStroke(
+                                1.dp,
+                                if (canBackspace) Rubric.copy(alpha = 0.65f) else Hairline
+                            ),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.testTag("cursor_backspace_button")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.Backspace,
+                                contentDescription = stringResource(R.string.cd_backspace),
+                                tint = if (canBackspace) Rubric else InkMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "Backspace",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (canBackspace) Rubric else InkMuted.copy(alpha = 0.4f)
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onDeleteForward,
+                            enabled = canDeleteForward,
+                            border = BorderStroke(
+                                1.dp,
+                                if (canDeleteForward) HairlineDeep else Hairline
+                            ),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.testTag("cursor_delete_button")
+                        ) {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = stringResource(R.string.cd_delete_forward),
+                                tint = if (canDeleteForward) InkPrimary else InkMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Del",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (canDeleteForward) InkPrimary else InkMuted.copy(alpha = 0.4f)
+                            )
+                        }
+                    }
+                }
+            }
+
             // Section 1: Solesmes Neumes + Entry Style Switch
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -200,6 +374,7 @@ fun ChantInputDeck(
                                 .background(bg)
                                 .clickable { onChangeEntryStyle(style) }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("entry_style_${style.name.lowercase()}")
                         )
                     }
                 }
@@ -358,27 +533,44 @@ fun ChantInputDeck(
                 Text(
                     text = when {
                         entryStyle == EntryStyle.SMART_MIDI ->
-                            "Play connected notes (<360ms) to auto-form Podatus, Clivis, Torculus, or Porrectus; pause (>1.1s) for breath marks."
+                            "Play connected notes (<360ms) to auto-form Podatus, Clivis, Torculus, or Porrectus; pause (>1.1s on MIDI) for breath marks."
                         entryStyle == EntryStyle.MULTI && needed > 1 ->
-                            "Tap or play $needed notes for ${MeinradEngine.getNeumeDisplayName(activeNeume)}"
+                            "Exact / Chord (${pendingPitches.size}/$needed): play $needed MIDI keys together or tap $needed pitches in sequence to define ${MeinradEngine.getNeumeDisplayName(activeNeume)} (any interval up to 11th)."
                         else ->
-                            "Tap a staff step or play MIDI to insert ${MeinradEngine.getNeumeDisplayName(activeNeume)}"
+                            "Tap a staff step or play MIDI to insert ${MeinradEngine.getNeumeDisplayName(activeNeume)} at cursor · ←/→ arrows & Backspace/Delete supported"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = InkSecondary
                 )
 
                 if (pendingPitches.isNotEmpty()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         val buffered = pendingPitches.joinToString(" → ") { p ->
                             MeinradEngine.getStaffPitchLabel(p, activeLine.clef, activeLine.bFlatKey).pitchName
                         }
                         Text(
-                            text = "Buffered: $buffered",
+                            text = "Buffered (${pendingPitches.size}/$needed): $buffered",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Rubric
+                            color = Rubric,
+                            modifier = Modifier.align(Alignment.CenterVertically)
                         )
-                        TextButton(onClick = onClearPending) {
+                        if (entryStyle == EntryStyle.MULTI && needed > 1) {
+                            OutlinedButton(
+                                onClick = onCompletePendingAsOneStep,
+                                border = BorderStroke(1.dp, HairlineStrong),
+                                shape = RoundedCornerShape(6.dp),
+                                modifier = Modifier.testTag("complete_pending_one_step_button")
+                            ) {
+                                Text("1-Step", style = MaterialTheme.typography.labelMedium, color = InkPrimary)
+                            }
+                        }
+                        TextButton(
+                            onClick = onClearPending,
+                            modifier = Modifier.testTag("clear_pending_pitches_button")
+                        ) {
                             Text("Clear", color = Rubric)
                         }
                     }
@@ -472,6 +664,7 @@ fun ChantInputDeck(
             // Section 4: Selected Token & Lyric Underlay Inspector
             if (selectedToken != null) {
                 var gapMenuOpen by remember { mutableStateOf(false) }
+                var kindMenuOpen by remember { mutableStateOf(false) }
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
@@ -479,39 +672,10 @@ fun ChantInputDeck(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(PaperFolio)
-                                .border(1.dp, HairlineStrong, RoundedCornerShape(6.dp))
-                        ) {
-                            IconButton(
-                                onClick = { onStepSelection(-1) },
-                                enabled = selectedTokenIndex > 0,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Outlined.ChevronLeft, contentDescription = stringResource(R.string.cd_prev_token))
-                            }
-                            Text(
-                                text = "${selectedTokenIndex + 1}/$totalTokensInLine",
-                                fontFamily = IbmPlexMonoFontFamily,
-                                fontSize = 11.sp,
-                                color = InkSecondary
-                            )
-                            IconButton(
-                                onClick = { onStepSelection(1) },
-                                enabled = selectedTokenIndex < totalTokensInLine - 1,
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Outlined.ChevronRight, contentDescription = stringResource(R.string.cd_next_token))
-                            }
-                        }
-
                         OutlinedTextField(
                             value = selectedToken.syllable,
                             onValueChange = { syl -> onUpdateSelectedToken { it.copy(syllable = syl) } },
-                            label = { Text("Syllable") },
+                            label = { Text("Syllable (#${selectedTokenIndex + 1}/$totalTokensInLine)") },
                             placeholder = { Text("e.g. le- or vi") },
                             singleLine = true,
                             textStyle = TextStyle(fontFamily = CormorantFontFamily, fontSize = 17.sp),
@@ -529,17 +693,87 @@ fun ChantInputDeck(
 
                     Text(
                         text = "${MeinradEngine.getNeumeDisplayName(selectedToken.kind)} · " +
-                            MeinradEngine.formatCodepoints(MeinradEngine.encodeTokenToMeinrad(selectedToken)).take(30),
+                            MeinradEngine.formatCodepoints(MeinradEngine.encodeTokenToMeinrad(selectedToken)).take(36),
                         fontFamily = IbmPlexMonoFontFamily,
                         fontSize = 11.sp,
                         color = InkMuted
                     )
+
+                    // Individual note pitch adjusters for multi-note neumes (edit any interval combination directly)
+                    if (selectedToken.pitches.size >= 2) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            selectedToken.pitches.forEachIndexed { noteIdx, pitchPos ->
+                                val label = MeinradEngine.getStaffPitchLabel(
+                                    pitchPos,
+                                    activeLine.clef,
+                                    activeLine.bFlatKey
+                                ).pitchName
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(PaperFolio)
+                                        .border(1.dp, HairlineStrong, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "N${noteIdx + 1}: $label",
+                                        fontFamily = IbmPlexMonoFontFamily,
+                                        fontSize = 11.sp,
+                                        color = InkPrimary,
+                                        modifier = Modifier.padding(horizontal = 4.dp)
+                                    )
+                                    IconButton(
+                                        onClick = { onNudgeSelectedNotePitch(noteIdx, -1) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Remove, contentDescription = "Lower note ${noteIdx + 1}", modifier = Modifier.size(14.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onNudgeSelectedNotePitch(noteIdx, 1) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Add, contentDescription = "Raise note ${noteIdx + 1}", modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (selectedToken.pitches.isNotEmpty()) {
+                            // Neume Kind Switcher
+                            Box {
+                                OutlinedButton(
+                                    onClick = { kindMenuOpen = true },
+                                    border = BorderStroke(1.dp, HairlineStrong),
+                                    modifier = Modifier.testTag("change_selected_kind_button")
+                                ) {
+                                    Text(
+                                        text = "${MeinradEngine.getNeumeDisplayName(selectedToken.kind).substringBefore(" (")} ▾",
+                                        color = InkPrimary,
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                                DropdownMenu(expanded = kindMenuOpen, onDismissRequest = { kindMenuOpen = false }) {
+                                    SWITCHABLE_NEUME_KINDS.forEach { k ->
+                                        DropdownMenuItem(
+                                            text = { Text(MeinradEngine.getNeumeDisplayName(k)) },
+                                            onClick = {
+                                                kindMenuOpen = false
+                                                onChangeSelectedTokenKind(k)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
                             OutlinedButton(
                                 onClick = { onNudgeSelectedPitch(1) },
                                 border = BorderStroke(1.dp, HairlineStrong)
@@ -604,7 +838,11 @@ fun ChantInputDeck(
                 }
             } else {
                 Text(
-                    text = "Tap any neume on the folio above to edit its syllable underlay, rhythmic dots, episema, or spacing.",
+                    text = if (totalTokensInLine == 0) {
+                        "Tap a pitch above or play MIDI to engrave your first neume."
+                    } else {
+                        "Cursor at start of line. Insert a neume here, press → to move right, or press Del to erase the first neume."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = InkMuted
                 )

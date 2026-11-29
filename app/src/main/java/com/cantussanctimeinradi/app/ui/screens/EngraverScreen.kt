@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +81,7 @@ import com.cantussanctimeinradi.app.model.EditorWorkflowMode
 import com.cantussanctimeinradi.app.model.MidiConnectionStatus
 import com.cantussanctimeinradi.app.ui.components.ChantInputDeck
 import com.cantussanctimeinradi.app.ui.components.FolioCanvas
+import com.cantussanctimeinradi.app.ui.components.MidiDevicesDialog
 import com.cantussanctimeinradi.app.ui.theme.ForestSuccess
 import com.cantussanctimeinradi.app.ui.theme.ForestTint
 import com.cantussanctimeinradi.app.ui.theme.Hairline
@@ -110,11 +121,71 @@ fun EngraverScreen(
     var snippetTitleDraft by remember { mutableStateOf("") }
     var snippetNotesDraft by remember { mutableStateOf("") }
 
+    val focusManager = LocalFocusManager.current
+    val canvasFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { canvasFocusRequester.requestFocus() }
+    }
+
+    fun focusEngraverCanvas() {
+        focusManager.clearFocus()
+        runCatching { canvasFocusRequester.requestFocus() }
+    }
+
     val piece = uiState.activePiece
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .focusRequester(canvasFocusRequester)
+            .focusable()
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> {
+                        viewModel.moveCursor(-1)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        viewModel.moveCursor(1)
+                        true
+                    }
+                    Key.MoveHome -> {
+                        viewModel.moveCursorToLineStart()
+                        true
+                    }
+                    Key.MoveEnd -> {
+                        viewModel.moveCursorToLineEnd()
+                        true
+                    }
+                    Key.Backspace -> {
+                        viewModel.backspaceAtCursor()
+                        true
+                    }
+                    Key.Delete -> {
+                        viewModel.deleteForwardAtCursor()
+                        true
+                    }
+                    Key.Escape -> {
+                        viewModel.clearPendingPitches()
+                        true
+                    }
+                    Key.DirectionUp -> {
+                        if (uiState.selectedToken?.pitches?.isNotEmpty() == true) {
+                            viewModel.nudgeSelectedPitch(1)
+                            true
+                        } else false
+                    }
+                    Key.DirectionDown -> {
+                        if (uiState.selectedToken?.pitches?.isNotEmpty() == true) {
+                            viewModel.nudgeSelectedPitch(-1)
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
             .verticalScroll(rememberScrollState()),
         contentAlignment = Alignment.TopCenter
     ) {
@@ -333,7 +404,7 @@ fun EngraverScreen(
                                 }
                             ),
                             modifier = Modifier
-                                .clickable { viewModel.toggleMidiConnection() }
+                                .clickable { viewModel.openMidiDialog() }
                                 .testTag("midi_connect_button")
                         ) {
                             Row(
@@ -351,7 +422,7 @@ fun EngraverScreen(
                                     text = when (uiState.midiStatus) {
                                         MidiConnectionStatus.CONNECTED ->
                                             "MIDI: ${uiState.midiDevices.firstOrNull()?.name?.take(14) ?: "Connected"}"
-                                        MidiConnectionStatus.NO_DEVICES -> "MIDI Ready"
+                                        MidiConnectionStatus.NO_DEVICES -> "MIDI Setup"
                                         MidiConnectionStatus.UNSUPPORTED -> "No MIDI"
                                         MidiConnectionStatus.IDLE -> stringResource(R.string.action_connect_midi)
                                     },
@@ -492,6 +563,7 @@ fun EngraverScreen(
                 piece = piece,
                 workflowMode = uiState.workflowMode,
                 activeLineIndex = uiState.safeLineIndex,
+                cursorIndex = uiState.safeCursorIndex,
                 selectedTokenId = uiState.selectedTokenId,
                 playingTokenId = uiState.playingTokenId,
                 isPlaying = uiState.isPlaying,
@@ -500,8 +572,18 @@ fun EngraverScreen(
                 autoSyncEmptyOnly = uiState.autoSyncEmptyOnly,
                 zoomScale = uiState.zoomScale,
                 isAuditioningTone = uiState.isAuditioningTone,
-                onSelectLine = viewModel::selectLine,
-                onSelectToken = viewModel::selectToken,
+                onSelectLine = { lineIdx ->
+                    focusEngraverCanvas()
+                    viewModel.selectLine(lineIdx)
+                },
+                onPlaceCursor = { lineIdx, idx ->
+                    focusEngraverCanvas()
+                    viewModel.placeCursor(lineIdx, idx)
+                },
+                onSelectToken = { lineIdx, tokId ->
+                    focusEngraverCanvas()
+                    viewModel.selectToken(lineIdx, tokId)
+                },
                 onUpdateLineSettings = viewModel::updateLineSettings,
                 onAddLine = viewModel::addLine,
                 onDeleteLine = viewModel::deleteLine,
@@ -532,24 +614,80 @@ fun EngraverScreen(
                     modifiers = uiState.modifiers,
                     pendingPitches = uiState.pendingPitches,
                     lastMidiPitch = uiState.lastMidiPitch,
+                    cursorIndex = uiState.safeCursorIndex,
                     selectedToken = uiState.selectedToken,
                     selectedTokenIndex = uiState.selectedTokenIndex,
                     totalTokensInLine = uiState.activeLine.tokens.size,
-                    onSelectNeume = viewModel::selectNeume,
-                    onChangeEntryStyle = viewModel::changeEntryStyle,
+                    onSelectNeume = { kind ->
+                        focusEngraverCanvas()
+                        viewModel.selectNeume(kind)
+                    },
+                    onChangeEntryStyle = { style ->
+                        focusEngraverCanvas()
+                        viewModel.changeEntryStyle(style)
+                    },
                     onToggleMora = viewModel::toggleMoraModifier,
                     onToggleEpisema = viewModel::toggleEpisemaModifier,
                     onToggleIctus = viewModel::toggleIctusModifier,
                     onToggleAccidental = viewModel::toggleAccidentalModifier,
-                    onPitchInput = { pos -> viewModel.handlePitchInput(pos) },
+                    onPitchInput = { pos ->
+                        focusEngraverCanvas()
+                        viewModel.handlePitchInput(pos)
+                    },
                     onClearPending = viewModel::clearPendingPitches,
-                    onInsertDivision = viewModel::insertDivision,
-                    onInsertSpacer = viewModel::insertSpacer,
-                    onInsertLiturgical = viewModel::insertLiturgical,
+                    onCompletePendingAsOneStep = {
+                        focusEngraverCanvas()
+                        viewModel.completePendingAsOneStep()
+                    },
+                    onInsertDivision = { div ->
+                        focusEngraverCanvas()
+                        viewModel.insertDivision(div)
+                    },
+                    onInsertSpacer = { sp ->
+                        focusEngraverCanvas()
+                        viewModel.insertSpacer(sp)
+                    },
+                    onInsertLiturgical = { sign ->
+                        focusEngraverCanvas()
+                        viewModel.insertLiturgical(sign)
+                    },
+                    onMoveCursor = { delta ->
+                        focusEngraverCanvas()
+                        viewModel.moveCursor(delta)
+                    },
+                    onMoveCursorToStart = {
+                        focusEngraverCanvas()
+                        viewModel.moveCursorToLineStart()
+                    },
+                    onMoveCursorToEnd = {
+                        focusEngraverCanvas()
+                        viewModel.moveCursorToLineEnd()
+                    },
+                    onBackspace = {
+                        focusEngraverCanvas()
+                        viewModel.backspaceAtCursor()
+                    },
+                    onDeleteForward = {
+                        focusEngraverCanvas()
+                        viewModel.deleteForwardAtCursor()
+                    },
                     onUpdateSelectedToken = viewModel::updateSelectedToken,
-                    onNudgeSelectedPitch = viewModel::nudgeSelectedPitch,
-                    onDeleteSelectedToken = viewModel::deleteSelectedToken,
-                    onStepSelection = viewModel::stepSelection
+                    onChangeSelectedTokenKind = { kind ->
+                        focusEngraverCanvas()
+                        viewModel.changeSelectedTokenKind(kind)
+                    },
+                    onNudgeSelectedPitch = { delta ->
+                        focusEngraverCanvas()
+                        viewModel.nudgeSelectedPitch(delta)
+                    },
+                    onNudgeSelectedNotePitch = { idx, delta ->
+                        focusEngraverCanvas()
+                        viewModel.nudgeSelectedNotePitch(idx, delta)
+                    },
+                    onDeleteSelectedToken = {
+                        focusEngraverCanvas()
+                        viewModel.deleteSelectedToken()
+                    }
                 )
             }
 
@@ -603,14 +741,26 @@ fun EngraverScreen(
                 }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.saveLineAsSnippet(pendingLine, snippetTitleDraft, snippetNotesDraft)
-                        snippetDialogLineIdx = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Rubric)
-                ) {
-                    Text("Save Snippet")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.saveLineAsSnippet(pendingLine, snippetTitleDraft, snippetNotesDraft)
+                            snippetDialogLineIdx = null
+                        },
+                        border = BorderStroke(1.dp, HairlineStrong)
+                    ) {
+                        Text("Save Local", color = InkPrimary)
+                    }
+                    Button(
+                        onClick = {
+                            viewModel.selectLine(pendingLine)
+                            viewModel.saveActiveLineAsDriveSnippet(snippetTitleDraft, snippetNotesDraft)
+                            snippetDialogLineIdx = null
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Rubric)
+                    ) {
+                        Text("Save + Drive")
+                    }
                 }
             },
             dismissButton = {
@@ -618,6 +768,27 @@ fun EngraverScreen(
                     Text("Cancel", color = InkSecondary)
                 }
             }
+        )
+    }
+
+    if (uiState.midiDialogOpen) {
+        MidiDevicesDialog(
+            midiStatus = uiState.midiStatus,
+            connectedDevices = uiState.midiDevices,
+            bleCandidates = uiState.bleMidiCandidates,
+            isScanningBle = uiState.isScanningBleMidi,
+            midiTranspose = uiState.midiTranspose,
+            lastMidiPitch = uiState.lastMidiPitch,
+            hasBluetoothPermissions = viewModel::hasBluetoothMidiPermissions,
+            onRefreshMidi = viewModel::refreshMidiDevices,
+            onStartBleScan = viewModel::startBluetoothMidiScan,
+            onStopBleScan = viewModel::stopBluetoothMidiScan,
+            onConnectBleDevice = viewModel::connectBluetoothMidiDevice,
+            onDisconnectBleDevice = viewModel::disconnectBluetoothMidiDevice,
+            onSetTranspose = viewModel::setMidiTranspose,
+            onToggleMidiEnabled = viewModel::toggleMidiConnection,
+            onDismiss = viewModel::closeMidiDialog,
+            onNotify = viewModel::showNotice
         )
     }
 }
